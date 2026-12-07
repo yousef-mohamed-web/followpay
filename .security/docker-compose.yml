@@ -1,0 +1,54 @@
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: followpay
+      MYSQL_USER: followpay
+      MYSQL_PASSWORD: test-only-password
+      MYSQL_ROOT_PASSWORD: test-only-root-password
+    volumes:
+      - db-data:/var/lib/mysql
+      - ../followpay/database/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-ptest-only-root-password"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [isolated]
+
+  app:
+    build:
+      context: ..
+      dockerfile: .security/Dockerfile
+    environment:
+      FP_DB_HOST: db
+      FP_DB_PORT: "3306"
+      FP_DB_NAME: followpay
+      FP_DB_USER: followpay
+      FP_DB_PASS: test-only-password
+      FP_APP_URL: http://localhost:8080
+      FP_CRON_TOKEN: ci-test-token-not-for-production
+      FP_DEBUG: "0"
+      FP_SMTP_HOST: ""
+      FP_SMTP_USER: ""
+      FP_SMTP_PASS: ""
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [isolated]
+    read_only: false
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]
+
+networks:
+  isolated:
+    internal: true
+
+volumes:
+  db-data:
