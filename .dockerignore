@@ -1,0 +1,7 @@
+.git
+.github
+.security
+**/config.local.php
+**/.env
+**/storage/logs
+**/storage/backups
