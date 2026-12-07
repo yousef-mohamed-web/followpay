@@ -1,0 +1,73 @@
+name: FollowPay Security Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: followpay-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source-and-container-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify source bundle is present
+        run: |
+          if [ ! -d followpay ]; then
+            echo "::error::The project source must be committed under ./followpay before the audit can run."
+            exit 1
+          fi
+          test -f followpay/database/schema.sql
+          test -f followpay/public/index.php
+
+      - name: PHP syntax validation
+        run: |
+          docker run --rm -v "$PWD/followpay:/src:ro" php:8.3-cli sh -lc \
+            'find /src -name "*.php" -type f -print0 | xargs -0 -n1 php -l'
+
+      - name: Secret scan (Gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.2 \
+            detect --source=/repo --no-git --redact --exit-code 1
+
+      - name: Static security analysis (Semgrep)
+        run: |
+          docker run --rm -v "$PWD/followpay:/src:ro" semgrep/semgrep:latest \
+            semgrep scan --config p/php --error /src
+
+      - name: Filesystem vulnerability and misconfiguration scan (Trivy)
+        run: |
+          docker run --rm -v "$PWD:/work:ro" aquasec/trivy:0.59.1 \
+            fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 /work
+
+      - name: Build and start isolated Docker test environment
+        run: |
+          docker compose -f .security/docker-compose.yml up -d --build
+          for attempt in $(seq 1 30); do
+            if curl --silent --show-error --fail http://127.0.0.1:8080/ -o /tmp/followpay-home.html; then
+              break
+            fi
+            sleep 2
+          done
+          test -s /tmp/followpay-home.html
+          docker compose -f .security/docker-compose.yml exec -T app php -r \
+            'new PDO("mysql:host=db;dbname=followpay;charset=utf8mb4", "followpay", "test-only-password"); echo "Database connection OK\n";'
+
+      - name: Upload runtime logs on failure
+        if: failure()
+        run: |
+          docker compose -f .security/docker-compose.yml logs --no-color || true
+
+      - name: Stop and remove test environment
+        if: always()
+        run: docker compose -f .security/docker-compose.yml down -v --remove-orphans
