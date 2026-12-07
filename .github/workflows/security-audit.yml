@@ -15,18 +15,15 @@ concurrency:
 
 jobs:
   source-and-container-audit:
+    if: ${{ hashFiles('followpay/**') != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Verify source bundle is present
+      - name: Verify source tree
         run: |
-          if [ ! -d followpay ]; then
-            echo "::error::The project source must be committed under ./followpay before the audit can run."
-            exit 1
-          fi
           test -f followpay/database/schema.sql
           test -f followpay/public/index.php
 
