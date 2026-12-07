@@ -1,0 +1,7 @@
+# Local secrets and runtime data
+.env
+.env.*
+**/config.local.php
+followpay/storage/logs/*
+followpay/storage/backups/*
+!followpay/storage/.htaccess
